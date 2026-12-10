@@ -1,0 +1,1 @@
+"""MiniGo Lab core package."""

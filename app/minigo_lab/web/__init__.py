@@ -1,0 +1,1 @@
+"""MiniGo Lab web package."""
