@@ -18,8 +18,14 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 - `./start.sh --device cpu` 强制用 CPU；默认检测 MPS。
 - `./start.sh --data-dir ./.minigo-experiments/run1` 用一套独立的数据开始实验。
-- 可选 CPU 加速：装有 macOS Command Line Tools 时运行 `./scripts/build-native.sh`。不编译也能使用纯 Python 棋规。
+- 可选 CPU 加速：装有 macOS Command Line Tools 时运行 `./scripts/build-native.sh`。编译后用 C 扫描打吃、批量判断候选着法并准备神经网络输入；不编译也会自动退回 Python，棋规和存档格式不变。设置 `MINIGO_NATIVE_RULES=0` 后启动可对照 Python 路径。
 - 模型、自动存谱和训练统计默认在本地 `.minigo-data/`。仓库忽略这些文件，不会默认提交。示例 [SGF 棋谱](examples/demo-19x19.sgf) 是从新初始化模型另跑生成的，不含真实用户棋谱。
+
+## v0.2 更新
+
+- 实时训练可勾选「轻量直播」，棋盘约每秒刷新一次；标签页隐藏时，只查训练进度，不拉棋盘。切换只影响显示，不暂停训练，也不改变棋谱或模型。
+- 状态接口新增评分阶段计时（凑批、编码、模型及同步、解包和回传）。网页各路均速只统计有结果的训练棋局，计时仍包含并行晋级和写盘的开销；无浏览器的短测不是日常速度保证。
+- 原生加速保持候选顺序、超级劫与输入编码一致；Gumbel、批量搜索等实验仍非默认。
 
 ## 看什么
 

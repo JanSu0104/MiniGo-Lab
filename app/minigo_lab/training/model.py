@@ -16,6 +16,7 @@ from torch import nn
 from torch.nn import functional as F
 from minigo_lab.core import game as legacy
 from minigo_lab.core.board import N, PASS
+from minigo_lab.core.fast_rules import native_planes
 from minigo_lab.training.symmetry import augment
 from minigo_lab.training.inference_cache import InferenceCache
 
@@ -43,6 +44,8 @@ def device_for(choice):
     return "mps" if choice != "cpu" and torch.backends.mps.is_available() else "cpu"
 
 def encode(inputs):
+    native=native_planes(inputs)
+    if native is not None:return torch.frombuffer(native,dtype=torch.float32).reshape(-1,5,N,N)
     raw=bytearray().join(b if isinstance(b,bytes) else bytes(v+1 for v in b) for b,_,_ in inputs)
     boards=torch.frombuffer(raw,dtype=torch.uint8).reshape(-1,N,N)
     side=torch.tensor([s[1] for s in inputs],dtype=torch.int8).reshape(-1,1,1)
@@ -103,6 +106,11 @@ class Backend:
         self.cpu_boards=0
         self.mps_boards=0
         self.compute_total=0.
+        # Keep the optional timings aggregated per batch, not per board.
+        self.profile_inference=True
+        self.encode_total=self.network_total=self.unpack_total=self.reply_total=0.
+        self.fill_total=0.
+        self.bucket_count=0
         self.learn_seconds=0.
         self.save_seconds=0.
         self.save_count=0
@@ -207,6 +215,11 @@ class Backend:
                 "queue_ms":round(1000*self.batch_wait_total/max(self.queue_requests,1),3),
                 "cpu_boards":self.cpu_boards,"mps_boards":self.mps_boards,
                 "forward_ms":round(1000*self.compute_total/max(self.batch_count,1),3),
+                "fill_ms":round(1000*self.fill_total/max(self.bucket_count,1),3),
+                "encode_ms":round(1000*self.encode_total/max(self.batch_count,1),3),
+                "network_ms":round(1000*self.network_total/max(self.batch_count,1),3),
+                "unpack_ms":round(1000*self.unpack_total/max(self.batch_count,1),3),
+                "reply_ms":round(1000*self.reply_total/max(self.batch_count,1),3),
                 "learn_ms":round(1000*self.learn_seconds/max(self.session_updates,1),2),
                 "save_ms":round(1000*self.save_seconds/max(self.save_count,1),2),
                 "cache_requests":self.cache.requests,"cache_hits":self.cache.hits,"cache_joined":self.cache.joined,
@@ -230,7 +243,8 @@ class Backend:
             if first is None:
                 return
             bucket = [first]
-            end = time.monotonic() + self.batch_wait
+            opened=time.monotonic()
+            end = opened + self.batch_wait
             shutdown = False
             while len(bucket) < self.batch_target:
                 remaining = end - time.monotonic()
@@ -244,6 +258,9 @@ class Backend:
                     shutdown = True
                     break
                 bucket.append(task)
+            if self.profile_inference:
+                self.bucket_count+=1
+                self.fill_total+=time.monotonic()-opened
             groups = {}
             missing = []
             with self.lock:
@@ -267,16 +284,26 @@ class Backend:
                     started=time.monotonic()
                     runner,device=self._runner(model,len(pending))
                     with torch.inference_mode():
-                        logits,values=runner(encode([group[0][0] for _,group in pending]).to(device))
-                        packed=torch.cat((values[:,None],logits),dim=1).cpu().tolist()
+                        encoded=encode([group[0][0] for _,group in pending]).to(device)
+                        stamp=time.monotonic() if self.profile_inference else 0
+                        logits,values=runner(encoded)
+                        output=torch.cat((values[:,None],logits),dim=1).cpu()
+                        synced=time.monotonic() if self.profile_inference else 0
+                        packed=output.tolist()
+                        if self.profile_inference:
+                            self.encode_total+=stamp-started
+                            self.network_total+=synced-stamp
+                            self.unpack_total+=time.monotonic()-synced
                         self.batch_count+=1
                         self.batch_samples+=len(pending)
                         if device=="mps":self.mps_boards+=len(pending)
                         else:self.cpu_boards+=len(pending)
                         self.compute_total+=time.monotonic()-started
+                    replying=time.monotonic() if self.profile_inference else 0
                     for (key,waiters),line in zip(pending,packed):
                         if key is not None:line=self.cache.remember(key,line)
                         for row in waiters:self._reply_inference(row,line)
+                    if self.profile_inference:self.reply_total+=time.monotonic()-replying
                 except Exception as exc:
                     for _,future,_,_ in rows:
                         if not future.done():future.set_exception(exc)

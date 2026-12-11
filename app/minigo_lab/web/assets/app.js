@@ -146,6 +146,7 @@ function render(){
   $("workspace").classList.toggle("monitor",trainingView&&!liveView);
   $("workspace").classList.toggle("live-monitor",liveView);
   prop($("focusBoard"),"hidden",liveView);
+  prop($("liteLiveWrap"),"hidden",!liveView);
   prop($("zoomLink"),"hidden",liveView);
   prop($("gameActions"),"hidden",Boolean(trainingView||game?.mode==="watch"));
   const actionHome=trainingView?bar:$("trainingHome");
@@ -326,7 +327,8 @@ function loops(){
   clearTimeout(watchTimer);clearTimeout(trainTimer);
   if(!trainingView||liveView)resetReplayTimer();
   if(liveView){
-    if(job.busy||running||benchmark)trainTimer=setTimeout(tick,150);
+    const delay=document.hidden?1200:$("liteLive").checked?1000:150;
+    if(job.busy||running||benchmark)trainTimer=setTimeout(tick,delay);
     return;
   }
   if(trainingView){
@@ -344,7 +346,7 @@ function tick(){
   if(trainingChanging)return;
   if(benchmark&&!job.busy&&!running){benchmark=false;return act("bench")}
   if(trainingView&&!liveView&&running&&Date.now()-replayFetched>2500){replayFetched=Date.now();return act("training-replay");}
-  return liveView?act("training-live",{page:livePage}):act("progress");
+  return liveView&&!document.hidden?act("training-live",{page:livePage}):act("progress");
 }
 let pending=null,watchPaused=false;
 const backgroundActions=new Set(["progress","training-live","train-start","train-stop","training-replay","bench","kata-review","kata-bench","strength","endgame","kata-teach","kata-strength","kata-territory","gumbel-check","rescue-build","rescue-check","step"]);
@@ -401,6 +403,11 @@ function changeLivePage(delta){return whenIdle(()=>{
   livePage=Math.min(max,Math.max(0,livePage+delta));
   return act("training-live",{page:livePage});
 });}
+$("liteLive").onchange=loops;
+document.addEventListener("visibilitychange",()=>{
+  if(!liveView)return;
+  if(!document.hidden&&!pending&&!trainingChanging)tick();else loops();
+});
 $("lanePrev").onclick=()=>changeLivePage(-1);
 $("laneNext").onclick=()=>changeLivePage(1);
 $("lanes").onchange=render;

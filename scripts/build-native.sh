@@ -10,4 +10,4 @@ out=$(mktemp "$native/.build.XXXXXX")
 trap 'rm -f -- "$out"' EXIT HUP INT TERM
 clang -dynamiclib -O3 -Wall -Wextra -Werror -o "$out" "$native/native_rules.c"
 mv -f -- "$out" "$native/minigo_rules.dylib"
-printf '%s\n' 'CPU 原生查气模块已构建。重启服务后生效。'
+printf '%s\n' 'CPU 原生查气、批量判棋和棋盘编码已构建。重启服务后生效。'

@@ -35,6 +35,7 @@ class WebTests(unittest.TestCase):
         self.assertIn(b'content="sample-token"',data)
         self.assertIn(b'/assets/app.js',data)
         self.assertIn(b'/assets/style.css',data)
+        self.assertIn(b'id="liteLive"',data)
         self.assertNotIn(b"__MINIGO_REQUEST_KEY__",data)
         for asset in ("/assets/app.js","/assets/style.css"):
             self.assertNotIn(b"sample-token",static.asset(asset,"sample-token")[0])

@@ -16,13 +16,16 @@ def candidates(b,side,seen,turn,rng,*,allow_pass=False,details=None):
     # Every human move is checked directly. Search a random subset for fast self-play.
     empty=[p for p,v in enumerate(b) if not v]
     if len(empty)>18:rng.shuffle(empty)
-    moves={}
-    for p in empty:
-        r=play(b,p,side,seen)
-        if r is not None:
-            moves[p]=r[0]
-            if details is not None:details[p]=r[1]
-        if len(moves)==18:break
+    from minigo_lab.core.fast_rules import native_candidates
+    moves=native_candidates(b,side,seen,empty,18,details)
+    if moves is None:
+        moves={}
+        for p in empty:
+            r=play(b,p,side,seen)
+            if r is not None:
+                moves[p]=r[0]
+                if details is not None:details[p]=r[1]
+            if len(moves)==18:break
     if allow_pass or not moves or turn>=240:moves[PASS]=b
     return moves
 
